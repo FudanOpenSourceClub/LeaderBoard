@@ -10,7 +10,7 @@ on:
       from:
         description: Inclusive start (ISO 8601 UTC)
         required: true
-        default: "2026-11-07T04:00:00Z"
+        default: "2026-08-31T16:00:00Z"
       to:
         description: Exclusive end (ISO 8601 UTC). Empty means six hours before execution.
       github_id:
@@ -34,14 +34,14 @@ jobs:
       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
       (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'push' &&
        github.event.workflow_run.conclusion == 'success' &&
-       contains(github.event.workflow_run.head_commit.message, '[backfill-public-contributions-20261121]'))
+       contains(github.event.workflow_run.head_commit.message, '[backfill-public-contributions-20261209]'))
     runs-on: [self-hosted, linux, x64]
     timeout-minutes: 90
     steps:
       - name: Recover public contributions using the deployed release
         shell: bash
         env:
-          BACKFILL_FROM: ${{ inputs.from || '2026-11-07T04:00:00Z' }}
+          BACKFILL_FROM: ${{ inputs.from || '2026-08-31T16:00:00Z' }}
           BACKFILL_TO: ${{ inputs.to }}
           BACKFILL_GITHUB_ID: ${{ inputs.github_id }}
           BACKFILL_APPLY: ${{ github.event_name == 'workflow_run' || inputs.apply }}

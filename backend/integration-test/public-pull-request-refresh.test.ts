@@ -18,6 +18,9 @@ function fetcher(merged: string | null = mergedAt) {
     if (url.pathname === `/user/${githubId}`) return Response.json({ id: Number(githubId), login: "jimi-21", avatar_url: null, type: "User" });
     if (url.pathname.startsWith("/search/")) return Response.json({ total_count: 0, incomplete_results: false, items: [] });
     if (url.pathname === "/repositories/7508411") return Response.json(repo);
+    if (url.pathname === "/repos/ReactiveX/RxJava/issues/8357") {
+      return Response.json({ id: 28357, pull_request: { url: "https://api.github.com/repos/ReactiveX/RxJava/pulls/8357" } });
+    }
     if (url.pathname.startsWith("/repos/ReactiveX/RxJava/pulls/")) {
       const number = Number(url.pathname.split("/").at(-1));
       return Response.json({ id: number + 10000, number, user: { id: Number(githubId) }, base: { repo }, merged_at: merged });
@@ -32,7 +35,7 @@ beforeEach(async () => {
     VALUES($1,'hejingming368-max','2026-11-01','2026-11-16T06:00:00Z') RETURNING id::text`, [githubId])).rows[0].id;
   await pool.query(`INSERT INTO contributor_public_activities
     (contributor_id,kind,repository,repository_github_id,object_github_id,identifier,occurred_at,title,html_url,last_seen_at)
-    VALUES($1,'pull_request','old-owner/old-name',7508411,18357,'8357','2026-11-16T05:53:11Z','PR',
+    VALUES($1,'pull_request','old-owner/old-name',7508411,28357,'8357','2026-11-16T05:53:11Z','PR',
       'https://github.com/ReactiveX/RxJava/pull/8357','2026-11-16T06:00:00Z')`, [contributorId]);
   await pool.query(`INSERT INTO scoring_repositories(github_id,full_name,html_url,enabled)
     VALUES(7508411,'ReactiveX/RxJava','https://github.com/ReactiveX/RxJava',TRUE)`);
@@ -57,6 +60,8 @@ describe("stored PR refresh persistence and scoring", () => {
       .toEqual({ ...before, login: "jimi-21" });
     const updated = (await pool.query("SELECT occurred_at,first_seen_at,merged_at FROM contributor_public_activities WHERE identifier='8357'")).rows[0];
     expect(updated).toEqual({ ...original, merged_at: new Date(mergedAt) });
+    const { public_synced_at } = (await pool.query("SELECT public_synced_at FROM contributors WHERE github_id=$1", [githubId])).rows[0];
+    expect(public_synced_at.getTime()).toBeGreaterThan(Date.parse("2026-11-16T06:00:00Z"));
     const analytics = new AnalyticsService(pool, () => new Date("2026-11-17T12:00:00Z"));
     expect(await analytics.getContributorDetail("jimi-21", "all")).toMatchObject({ prs: 1, prOpenedScore: 20, prMergedScore: 30 });
     expect(vi.mocked(api).mock.calls.filter(([url]) => String(url).includes("/pulls/"))).toHaveLength(1);

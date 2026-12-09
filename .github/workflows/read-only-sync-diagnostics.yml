@@ -1,0 +1,46 @@
+name: Read-only sync diagnostics
+on:
+  push:
+    branches: [diagnostics/sync-status-20261209]
+    paths: ['.github/workflows/read-only-sync-diagnostics.yml']
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: [self-hosted, linux, x64]
+    timeout-minutes: 5
+    steps:
+      - name: Read aggregate synchronization status
+        shell: bash
+        run: |
+          set -eu
+          release="$(systemctl show -p WorkingDirectory --value leadboard.service)"
+          cd "$release/backend"
+          sudo -n /usr/local/bin/leadboard-node --env-file=/etc/leadboard/leadboard.env --input-type=module - <<'JS'
+          import pg from 'pg';
+          const pool = new pg.Pool({connectionString: process.env.DATABASE_URL, connectionTimeoutMillis: 10000});
+          let client;
+          try {
+            client = await pool.connect();
+            await client.query('BEGIN READ ONLY');
+            await client.query("SET LOCAL statement_timeout = '15s'");
+            const queries = [
+              ["contributor_sync", "SELECT now() AS checked_at, max(public_synced_at) AS latest_contributor_sync, min(public_synced_at) AS oldest_contributor_sync, count(*) AS enrolled, count(*) FILTER (WHERE public_synced_at IS NULL OR public_synced_at < now()-interval '6 hours') AS stale, count(*) FILTER (WHERE public_sync_truncated) AS truncated FROM contributors WHERE enrolled_at IS NOT NULL AND is_bot=FALSE"],
+              ["repository_sync", "SELECT status, max(finished_at) AS latest_finished, count(*) FILTER (WHERE finished_at >= now()-interval '24 hours') AS runs_last_24h FROM sync_runs GROUP BY status"],
+              ["activity", "SELECT max(first_seen_at) AS latest_new_activity, max(last_seen_at) AS latest_activity_refresh FROM contributor_public_activities"]
+            ];
+            for (const [name, sql] of queries) {
+              const result = await client.query(sql);
+              console.log(name, JSON.stringify(result.rows));
+            }
+            await client.query('ROLLBACK');
+          } catch (e) {
+            console.error('Read-only diagnostic failed:', e.code || e.name);
+            process.exitCode = 1;
+          } finally {
+            if (client) client.release();
+            await pool.end();
+          }
+          JS
+          echo "=== aggregate service error counts in last 24 hours ==="
+          sudo -n journalctl -u leadboard.service --since '24 hours ago' --no-pager -o cat | awk 'BEGIN{IGNORECASE=1} /synchronization failed|contributor refresh failed/{a++} /rate limit|HTTP 429/{b++} END{print "sync_error_lines=" a+0; print "rate_limit_lines=" b+0}'

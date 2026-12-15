@@ -72,16 +72,28 @@ export async function collectStoredPullRequestUpdates(
       const repo = repositories.get(row.repository_github_id);
       if (repo) {
         const path = repo.full_name.split("/").map(encodeURIComponent).join("/");
-        const pr = await github.requestRest<PullRequest>("GET", `/repos/${path}/pulls/${encodeURIComponent(row.identifier)}`);
+        const pullPath = `/repos/${path}/pulls/${encodeURIComponent(row.identifier)}`;
+        const pr = await github.requestRest<PullRequest>("GET", pullPath);
         if (!matchesId(pr?.user?.id, githubId)
             || !matchesId(pr?.base?.repo?.id, row.repository_github_id)
             || !matchesId(pr?.number, row.identifier)
-            || (row.object_github_id !== null && !matchesId(pr?.id, row.object_github_id))
+            || !Number.isSafeInteger(pr.id) || pr.id <= 0
             || typeof pr?.base?.repo?.private !== "boolean"
             || !(pr.merged_at === null || (typeof pr.merged_at === "string" && Number.isFinite(Date.parse(pr.merged_at))))) {
           throw new Error("Invalid GitHub pull request identity or merge metadata");
         }
-        if (!pr.base.repo.private) mergedAt = pr.merged_at;
+        if (!pr.base.repo.private && pr.merged_at !== null) {
+          // Search stores the issue ID. Check that ID against the linked issue before recording a merge.
+          if (row.object_github_id !== null && !matchesId(pr.id, row.object_github_id)) {
+            const issue = await github.requestRest<{ id: number; pull_request?: { url: string } }>(
+              "GET", `/repos/${path}/issues/${pr.number}`,
+            );
+            if (!matchesId(issue?.id, row.object_github_id) || issue?.pull_request?.url !== `https://api.github.com${pullPath}`) {
+              throw new Error("Invalid GitHub pull request identity for stored issue ID");
+            }
+          }
+          mergedAt = pr.merged_at;
+        }
       }
     } catch (error) {
       // Unavailable records remain unchanged and rotate to the back of the queue.

@@ -33,8 +33,8 @@ describe("refreshing stored PR merge status", () => {
     expect(fetcher).not.toHaveBeenCalled();
   });
 
-  it("shares repository lookups and rotates unmerged records", async () => {
-    const { pool, fetcher } = fixture([stored, { ...stored, object_github_id: "901", identifier: "13" }]);
+  it("shares repository lookups and rotates an unmerged PR stored with its issue ID", async () => {
+    const { pool, fetcher } = fixture([stored, { ...stored, object_github_id: "801", identifier: "13" }]);
     vi.mocked(fetcher).mockImplementation(async input => {
       const url = String(input);
       return new Response(JSON.stringify(url.includes("/repositories/") ? repo : {
@@ -46,6 +46,15 @@ describe("refreshing stored PR merge status", () => {
       { repositoryGithubId: "42", identifier: "13", mergedAt: null },
     ]);
     expect(fetcher).toHaveBeenCalledTimes(3);
+  });
+
+  it("rejects a matching issue ID linked to a different PR", async () => {
+    const { pool, fetcher } = fixture();
+    vi.mocked(fetcher)
+      .mockResolvedValueOnce(Response.json(repo))
+      .mockResolvedValueOnce(Response.json({ ...pr, id: 800 }))
+      .mockResolvedValueOnce(Response.json({ id: 900, pull_request: { url: "https://api.github.com/repos/other/repo/pulls/12" } }));
+    await expect(collectStoredPullRequestUpdates("111", "fixture", pool, fetcher)).rejects.toThrow("Invalid GitHub pull request");
   });
 
   it.each([

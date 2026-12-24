@@ -79,9 +79,9 @@ beforeAll(async () => {
   await waitFor(`http://127.0.0.1:${backendPort}/health`);
 
   const frontend = spawn(
-    process.platform === "win32" ? "npm.cmd" : "npm",
-    ["run", "preview", "--workspace=@leadboard/frontend", "--", "--port", String(frontendPort), "--strictPort"],
-    { env, stdio: "ignore" },
+    process.execPath,
+    ["../node_modules/vite/bin/vite.js", "preview", "--host", "127.0.0.1", "--port", String(frontendPort), "--strictPort"],
+    { cwd: "frontend", env, stdio: "ignore" },
   );
   processes.push(frontend);
   await waitFor(`http://127.0.0.1:${frontendPort}/dashboard`);
